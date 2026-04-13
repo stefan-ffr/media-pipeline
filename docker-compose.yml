@@ -1,9 +1,15 @@
+# Images werden automatisch via GitHub Actions gebaut und auf ghcr.io gepusht.
+# Beim ersten Start: docker compose pull && docker compose up -d
+# Lokaler Build (alternativ): docker compose up -d --build
+
 services:
 
   renamer:
-    build: ./renamer
+    image: ghcr.io/stefan-ffr/media-pipeline-renamer:latest
+    build: ./renamer          # Fallback: lokal bauen wenn Image nicht vorhanden
     container_name: media-renamer
     restart: unless-stopped
+    pull_policy: always       # Immer neuestes Image von ghcr.io holen
     ports:
       - "8765:8765"
     environment:
@@ -32,17 +38,19 @@ services:
       - traefik
 
   converter:
+    image: ghcr.io/stefan-ffr/media-pipeline-converter:latest
     build: ./converter
     container_name: media-converter
     restart: unless-stopped
+    pull_policy: always
     ports:
-      - "8766:8766"           # REST-API für Queue-Ansicht
+      - "8766:8766"
     environment:
       - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
       - OUTPUT_MOVIES=/output/movies
       - OUTPUT_SERIES=/output/series
-      - SETTINGS_FILE=/data/settings.json   # Shared mit Renamer!
+      - SETTINGS_FILE=/data/settings.json
       - WORK_DIR=/tmp/converter
       - DB_PATH=/data/converter.db
       - H265_CRF=${H265_CRF:-23}
@@ -52,7 +60,7 @@ services:
     volumes:
       - ${MOVIES_DIR:-/mnt/media/movies}:/output/movies
       - ${SERIES_DIR:-/mnt/media/series}:/output/series
-      - pipeline-data:/data          # Shared Volume! settings.json + converter.db
+      - pipeline-data:/data
       - /tmp/converter:/tmp/converter
     cpu_shares: 512
     networks:
