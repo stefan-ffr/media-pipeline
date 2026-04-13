@@ -46,26 +46,41 @@ Der Converter meldet nach Abschluss:
 
 ## Setup
 
-### 1. Telegram Bot erstellen
+### Schnell-Setup (interaktiv)
+
+```bash
+bash setup.sh
+docker compose up -d
+```
+
+Der Setup-Wizard fragt alle Einstellungen interaktiv ab und erstellt die `.env` Datei.
+Bei erneutem Aufruf werden die bestehenden Werte als Defaults vorgeschlagen.
+
+### Manuelles Setup
+
+<details>
+<summary>Klicken fuer manuelles Setup</summary>
+
+#### 1. Telegram Bot erstellen
 
 ```
 1. @BotFather → /newbot → Name + Username → Token kopieren
 2. @userinfobot → Chat-ID kopieren
 ```
 
-### 2. API Keys
+#### 2. API Keys
 
 - **Claude**: https://console.anthropic.com → API Keys
 - **TMDB**: https://www.themoviedb.org/settings/api (kostenlos)
 
-### 3. .env anlegen
+#### 3. .env anlegen
 
 ```bash
 cp .env.example .env
 nano .env
 ```
 
-### 4. Verzeichnisse prüfen
+#### 4. Verzeichnisse prüfen
 
 In `.env` setzen:
 ```
@@ -74,7 +89,9 @@ MOVIES_DIR=/mnt/media/movies  # Jellyfin Filme
 SERIES_DIR=/mnt/media/series  # Jellyfin Serien
 ```
 
-### 5. Starten
+</details>
+
+### Starten
 
 ```bash
 docker compose up -d
