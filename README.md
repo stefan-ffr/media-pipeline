@@ -46,11 +46,16 @@ Der Converter meldet nach Abschluss:
 
 ## Setup
 
-### Schnell-Setup (interaktiv)
+### Schnell-Setup (One-Liner)
 
 ```bash
-bash setup.sh
-docker compose up -d
+git clone https://github.com/stefan-ffr/media-pipeline.git && cd media-pipeline && bash setup.sh && docker compose up -d
+```
+
+Oder wenn das Repo bereits geklont ist:
+
+```bash
+bash setup.sh && docker compose up -d
 ```
 
 Der Setup-Wizard fragt alle Einstellungen interaktiv ab und erstellt die `.env` Datei.
