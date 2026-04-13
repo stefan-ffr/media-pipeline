@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Env / Secrets
+.env
+*.env
+
+# Runtime data
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Temp / work
+/tmp/
+*.orig_bak
+
+# OS
+.DS_Store
+Thumbs.db

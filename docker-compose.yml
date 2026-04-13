@@ -1,0 +1,69 @@
+services:
+
+  renamer:
+    build: ./renamer
+    container_name: media-renamer
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - TMDB_API_KEY=${TMDB_API_KEY}
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+      - CONFIDENCE_THRESHOLD=${CONFIDENCE_THRESHOLD:-95}
+      - WATCH_DIR=/input
+      - OUTPUT_MOVIES=/output/movies
+      - OUTPUT_SERIES=/output/series
+      - SETTINGS_FILE=/data/settings.json
+    volumes:
+      - ${INPUT_DIR:-/mnt/downloads}:/input
+      - ${MOVIES_DIR:-/mnt/media/movies}:/output/movies
+      - ${SERIES_DIR:-/mnt/media/series}:/output/series
+      - pipeline-data:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.media-renamer.rule=Host(`renamer.babsy.ch`)"
+      - "traefik.http.routers.media-renamer.entrypoints=websecure"
+      - "traefik.http.routers.media-renamer.tls.certresolver=letsencrypt"
+      - "traefik.http.services.media-renamer.loadbalancer.server.port=8765"
+    networks:
+      - media-net
+      - traefik
+
+  converter:
+    build: ./converter
+    container_name: media-converter
+    restart: unless-stopped
+    ports:
+      - "8766:8766"           # REST-API für Queue-Ansicht
+    environment:
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+      - OUTPUT_MOVIES=/output/movies
+      - OUTPUT_SERIES=/output/series
+      - SETTINGS_FILE=/data/settings.json   # Shared mit Renamer!
+      - WORK_DIR=/tmp/converter
+      - DB_PATH=/data/converter.db
+      - H265_CRF=${H265_CRF:-23}
+      - H265_PRESET=${H265_PRESET:-medium}
+      - MIN_SIZE_MB=${MIN_SIZE_MB:-50}
+      - SKIP_ALREADY_H265=true
+    volumes:
+      - ${MOVIES_DIR:-/mnt/media/movies}:/output/movies
+      - ${SERIES_DIR:-/mnt/media/series}:/output/series
+      - pipeline-data:/data          # Shared Volume! settings.json + converter.db
+      - /tmp/converter:/tmp/converter
+    cpu_shares: 512
+    networks:
+      - media-net
+
+networks:
+  media-net:
+    name: media-net
+  traefik:
+    external: true
+
+volumes:
+  pipeline-data:
+    name: media-pipeline-data

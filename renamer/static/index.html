@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Jellyfin Media Pipeline</title>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{--bg:#0f1117;--bg2:#1a1d27;--bg3:#232638;--border:#2d3148;--accent:#00a4dc;--accent2:#aa5cc3;--green:#2ecc71;--yellow:#f39c12;--red:#e74c3c;--text:#e2e8f0;--muted:#8892a4;--radius:10px}
+    body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;min-height:100vh}
+    header{background:var(--bg2);border-bottom:1px solid var(--border);padding:0 24px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100;height:52px}
+    header h1{font-size:17px;font-weight:700}header h1 span{color:var(--accent)}
+    .nav-tabs{display:flex;gap:2px;margin-left:20px}
+    .nav-tab{padding:6px 14px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:13px;font-weight:500;border:none;background:none;transition:all .15s}
+    .nav-tab:hover{color:var(--text);background:var(--bg3)}.nav-tab.active{color:var(--accent);background:var(--bg3)}
+    .health{margin-left:auto;display:flex;gap:6px}
+    .badge{padding:3px 9px;border-radius:20px;font-size:11px;font-weight:600;background:var(--bg3);border:1px solid var(--border)}
+    .badge.ok{color:var(--green);border-color:var(--green)}.badge.err{color:var(--red);border-color:var(--red)}.badge.warn{color:var(--yellow);border-color:var(--yellow)}
+    .layout{display:flex;height:calc(100vh - 52px)}.page{display:none;flex:1;overflow:hidden}.page.active{display:flex}
+    .sidebar{width:310px;flex-shrink:0;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+    .sidebar-top{padding:13px;border-bottom:1px solid var(--border)}
+    .sidebar-top label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:5px}
+    .path-row{display:flex;gap:6px}
+    .path-row input{flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px;min-width:0}
+    .path-row input:focus{outline:none;border-color:var(--accent)}
+    .file-list{flex:1;overflow-y:auto;padding:6px 0}
+    .file-item{padding:8px 13px;cursor:pointer;border-left:3px solid transparent;display:flex;align-items:center;gap:8px}
+    .file-item:hover{background:var(--bg3)}.file-item.active{background:var(--bg3);border-left-color:var(--accent)}
+    .file-item.done{border-left-color:var(--green)}.file-item.warn{border-left-color:var(--yellow)}
+    .file-meta{flex:1;min-width:0}.fname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fsize{font-size:11px;color:var(--muted)}
+    .stat-bar{padding:7px 13px;border-top:1px solid var(--border);display:flex;gap:10px;font-size:12px;color:var(--muted)}
+    .stat-bar span{color:var(--text);font-weight:600}
+    .sidebar-bottom{padding:10px 13px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+    .btn{background:var(--accent);color:#fff;border:none;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:opacity .15s}
+    .btn:hover{opacity:.85}.btn:disabled{opacity:.4;cursor:not-allowed}
+    .btn.secondary{background:var(--bg3);color:var(--text);border:1px solid var(--border)}
+    .btn.green{background:var(--green)}.btn.red{background:var(--red)}.btn.purple{background:var(--accent2)}.btn.full{width:100%}
+    .main{flex:1;overflow-y:auto;padding:18px}
+    .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;color:var(--muted);text-align:center}
+    .card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px;overflow:hidden}
+    .card-header{padding:11px 15px;display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--border);background:var(--bg3)}
+    .card-header h3{font-size:14px;font-weight:600}.card-body{padding:15px}
+    .tag{padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700}
+    .tag.movie{background:#1a3a5c;color:#5dade2}.tag.series{background:#2d1a5c;color:#af7ac5}
+    .conf-bar-wrap{display:flex;align-items:center;gap:8px;margin-bottom:13px}
+    .conf-bar{flex:1;height:8px;background:var(--bg3);border-radius:4px;overflow:hidden}
+    .conf-fill{height:100%;border-radius:4px;transition:width .4s}
+    .conf-pct{font-size:13px;font-weight:700;white-space:nowrap}
+    .conf-warn{font-size:11px;color:var(--yellow)}
+    .reasoning{font-size:12px;color:var(--muted);font-style:italic;padding:7px 11px;background:var(--bg);border-radius:6px;margin-bottom:13px}
+    .ai-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:13px}
+    .ai-field label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:3px}
+    .ai-field input,.ai-field select{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 9px;font-size:13px}
+    .ai-field input:focus,.ai-field select:focus{outline:none;border-color:var(--accent)}
+    .tmdb-list{display:flex;flex-direction:column;gap:7px;margin-bottom:13px}
+    .tmdb-item{display:flex;gap:10px;padding:8px 11px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;cursor:pointer}
+    .tmdb-item:hover{border-color:var(--accent)}.tmdb-item.selected{border-color:var(--accent);background:#0d1e2e}
+    .tmdb-item img{width:34px;height:51px;object-fit:cover;border-radius:3px;background:var(--bg);flex-shrink:0}
+    .tmdb-title{font-weight:600;font-size:13px}.tmdb-orig{font-size:11px;color:var(--muted)}
+    .tmdb-desc{font-size:11px;color:var(--muted);margin-top:3px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+    .proposal-box{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 13px;margin-bottom:13px}
+    .proposal-box label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:4px}
+    .proposal-box input{width:100%;font-family:monospace;font-size:12px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--accent);padding:6px 9px}
+    .action-row{display:flex;gap:7px;flex-wrap:wrap}
+    .divider{height:1px;background:var(--border);margin:13px 0}
+    .section-title{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+    /* Settings */
+    .settings-page{flex:1;overflow-y:auto;padding:22px;max-width:740px;width:100%;margin:0 auto}
+    .settings-section{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:18px;overflow:hidden}
+    .settings-section h3{font-size:14px;font-weight:600;padding:12px 16px;background:var(--bg3);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+    .settings-body{padding:16px;display:flex;flex-direction:column;gap:13px}
+    .setting-row{display:flex;align-items:center;gap:12px}
+    .desc{flex:1}.desc label{font-size:13px;font-weight:500;display:block}.desc small{font-size:11px;color:var(--muted);display:block;margin-top:2px}
+    .setting-input{background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:13px}
+    .setting-input:focus{outline:none;border-color:var(--accent)}
+    .toggle{position:relative;width:42px;height:24px;flex-shrink:0}
+    .toggle input{opacity:0;width:0;height:0}
+    .toggle-slider{position:absolute;inset:0;background:var(--border);border-radius:24px;cursor:pointer;transition:.2s}
+    .toggle-slider::before{content:'';position:absolute;width:18px;height:18px;left:3px;top:3px;background:white;border-radius:50%;transition:.2s}
+    .toggle input:checked+.toggle-slider{background:var(--accent)}
+    .toggle input:checked+.toggle-slider::before{transform:translateX(18px)}
+    .sub-settings{padding-left:14px;border-left:2px solid var(--border);display:flex;flex-direction:column;gap:10px}
+    .sub-settings.hidden{display:none}
+    .conf-row{display:flex;align-items:center;gap:10px}
+    .conf-row input[type=range]{flex:1;accent-color:var(--accent)}
+    /* Queue */
+    .queue-page{flex:1;overflow-y:auto;padding:20px;width:100%}
+    .queue-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:11px;margin-bottom:18px}
+    .stat-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:13px;text-align:center}
+    .stat-card .val{font-size:26px;font-weight:700}.stat-card .lbl{font-size:11px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.05em}
+    .stat-card.blue .val{color:var(--accent)}.stat-card.green .val{color:var(--green)}.stat-card.yellow .val{color:var(--yellow)}.stat-card.red .val{color:var(--red)}
+    .savings-bar-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:18px}
+    .savings-bar-card h4{font-size:13px;font-weight:600;margin-bottom:9px}
+    .savings-vis{display:flex;height:26px;border-radius:6px;overflow:hidden}
+    .sv-after{background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:white}
+    .sv-saved{background:var(--green);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:white}
+    .filter-row{display:flex;gap:7px;margin-bottom:13px;flex-wrap:wrap}
+    .filter-btn{padding:4px 13px;border-radius:20px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--bg3);color:var(--muted)}
+    .filter-btn.active{background:var(--accent);border-color:var(--accent);color:white}
+    .job-list{display:flex;flex-direction:column;gap:6px}
+    .job-row{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:9px 13px;display:flex;align-items:center;gap:11px}
+    .job-info{flex:1;min-width:0}.jname{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jmeta{font-size:11px;color:var(--muted);margin-top:2px}
+    .job-savings{font-size:13px;font-weight:700;color:var(--green);flex-shrink:0}
+    .job-actions{display:flex;gap:5px;flex-shrink:0}
+    .job-actions button{font-size:12px;padding:3px 9px;border-radius:5px;border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .spinner{width:18px;height:18px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;display:inline-block}
+    #toast{position:fixed;bottom:18px;right:18px;z-index:999;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 15px;font-size:13px;max-width:280px;transform:translateY(60px);opacity:0;transition:all .3s;pointer-events:none}
+    #toast.show{transform:translateY(0);opacity:1}
+    #toast.success{border-color:var(--green);color:var(--green)}
+    #toast.error{border-color:var(--red);color:var(--red)}
+    ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+    <rect width="28" height="28" rx="6" fill="#00a4dc"/>
+    <path d="M7 7h6l4 7-4 7H7l4-7-4-7z" fill="white" opacity=".9"/>
+    <path d="M14 7h7l-4 7 4 7h-7l4-7-4-7z" fill="white" opacity=".6"/>
+  </svg>
+  <h1>Jellyfin <span>Media Pipeline</span></h1>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('renamer',this)">🎬 Renamer</button>
+    <button class="nav-tab" onclick="showPage('queue',this)">📋 Converter Queue</button>
+    <button class="nav-tab" onclick="showPage('settings',this)">⚙️ Einstellungen</button>
+  </div>
+  <div class="health">
+    <span class="badge" id="bTmdb">TMDB …</span>
+    <span class="badge" id="bClaude">Claude …</span>
+    <span class="badge" id="bTelegram">TG …</span>
+    <span class="badge" id="bConf">–%</span>
+  </div>
+</header>
+
+<!-- RENAMER -->
+<div class="layout page active" id="page-renamer">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <label>Verzeichnis</label>
+      <div class="path-row">
+        <input type="text" id="scanPath" placeholder="/input"/>
+        <button class="btn" id="btnScan" onclick="scanDir()">Scan</button>
+      </div>
+    </div>
+    <div class="file-list" id="fileList"><div style="padding:20px;text-align:center;color:var(--muted);font-size:13px">Verzeichnis scannen…</div></div>
+    <div class="stat-bar" id="statBar" style="display:none"><span id="stTotal">0</span> Dateien | ✅ <span id="stDone">0</span></div>
+    <div class="sidebar-bottom">
+      <button class="btn purple full" onclick="analyzeAll()">🔍 Alle analysieren</button>
+      <button class="btn green full" onclick="autoProcess()">⚡ Auto-Sortieren + Telegram</button>
+    </div>
+  </aside>
+  <main class="main" id="mainPanel">
+    <div class="empty-state" id="emptyState">
+      <svg width="54" height="54" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="12" fill="#1a1d27"/><rect x="14" y="18" width="36" height="28" rx="3" fill="#2d3148"/><circle cx="32" cy="32" r="8" fill="#00a4dc" opacity=".4"/></svg>
+      <p>Keine Datei ausgewählt</p><small>Scanne ein Verzeichnis und wähle eine Datei</small>
+    </div>
+    <div id="analysisPanel" style="display:none"></div>
+  </main>
+</div>
+
+<!-- QUEUE -->
+<div class="layout page" id="page-queue">
+  <div class="queue-page">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
+      <h2 style="font-size:17px;font-weight:700">Converter Queue</h2>
+      <button class="btn secondary" onclick="loadQueue()">🔄 Refresh</button>
+    </div>
+    <div class="queue-stats">
+      <div class="stat-card blue"><div class="val" id="sq-q">–</div><div class="lbl">Queue</div></div>
+      <div class="stat-card yellow"><div class="val" id="sq-p">–</div><div class="lbl">Läuft</div></div>
+      <div class="stat-card green"><div class="val" id="sq-d">–</div><div class="lbl">Fertig</div></div>
+      <div class="stat-card red"><div class="val" id="sq-f">–</div><div class="lbl">Fehler</div></div>
+      <div class="stat-card"><div class="val" id="sq-s">–</div><div class="lbl">Skipped</div></div>
+      <div class="stat-card green"><div class="val" id="sq-avg">–</div><div class="lbl">Ø Ersparnis</div></div>
+    </div>
+    <div class="savings-bar-card" id="savCard" style="display:none">
+      <h4>Gesamt-Ersparnis</h4>
+      <div class="savings-vis" id="savVis"></div>
+      <div style="display:flex;justify-content:space-between;margin-top:5px;font-size:11px;color:var(--muted)">
+        <span id="savAfter"></span><span id="savSaved" style="color:var(--green)"></span>
+      </div>
+    </div>
+    <div class="filter-row">
+      <button class="filter-btn active" onclick="setFilter('all',this)">Alle</button>
+      <button class="filter-btn" onclick="setFilter('queued',this)">📋 Queued</button>
+      <button class="filter-btn" onclick="setFilter('processing',this)">🔄 Läuft</button>
+      <button class="filter-btn" onclick="setFilter('done',this)">✅ Fertig</button>
+      <button class="filter-btn" onclick="setFilter('failed',this)">❌ Fehler</button>
+      <button class="filter-btn" onclick="setFilter('skipped',this)">⏭️ Skip</button>
+    </div>
+    <div class="job-list" id="jobList"><div style="color:var(--muted);font-size:13px;padding:20px;text-align:center">Lade…</div></div>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div class="layout page" id="page-settings">
+  <div class="settings-page">
+    <h2 style="font-size:17px;font-weight:700;margin-bottom:18px">Einstellungen</h2>
+
+    <div class="settings-section">
+      <h3>🎯 Konfidenz-Schwelle</h3>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="desc"><label>Auto-Sortierung ab</label><small>Darunter → Telegram-Frage mit Screenshots</small></div>
+          <div class="conf-row" style="width:220px">
+            <input type="range" min="50" max="100" step="1" value="95" id="sConf" oninput="document.getElementById('sConfLbl').textContent=this.value+'%'">
+            <b id="sConfLbl" style="min-width:36px">95%</b>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h3>📺 Sonarr</h3>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="desc"><label>Sonarr aktivieren</label><small>Scan nach erfolgreichem Move</small></div>
+          <label class="toggle"><input type="checkbox" id="sSonarrOn" onchange="toggleSub('sonarr',this.checked)"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="sub-settings hidden" id="sub-sonarr">
+          <div class="setting-row"><label style="width:70px;flex:none;font-size:13px">URL</label><input type="text" class="setting-input" id="sSonarrUrl" placeholder="http://sonarr:8989" style="flex:1"></div>
+          <div class="setting-row"><label style="width:70px;flex:none;font-size:13px">API-Key</label><input type="password" class="setting-input" id="sSonarrKey" placeholder="API Key" style="flex:1"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h3>🎬 Radarr</h3>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="desc"><label>Radarr aktivieren</label><small>Scan nach erfolgreichem Move</small></div>
+          <label class="toggle"><input type="checkbox" id="sRadarrOn" onchange="toggleSub('radarr',this.checked)"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="sub-settings hidden" id="sub-radarr">
+          <div class="setting-row"><label style="width:70px;flex:none;font-size:13px">URL</label><input type="text" class="setting-input" id="sRadarrUrl" placeholder="http://radarr:7878" style="flex:1"></div>
+          <div class="setting-row"><label style="width:70px;flex:none;font-size:13px">API-Key</label><input type="password" class="setting-input" id="sRadarrKey" placeholder="API Key" style="flex:1"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h3>⚡ Hardware-Encoding</h3>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="desc"><label>Encoder</label><small>Aktiv beim nächsten Converter-Start</small></div>
+          <select class="setting-input" id="sHw">
+            <option value="cpu">CPU (libx265) – überall</option>
+            <option value="qsv">Intel Quick Sync (hevc_qsv)</option>
+            <option value="nvenc">NVIDIA NVENC (hevc_nvenc)</option>
+            <option value="amf">AMD AMF (hevc_amf)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="desc"><label>CRF (CPU)</label><small>18=top · 23=standard · 28=klein</small></div>
+          <input type="number" class="setting-input" id="sHwCrf" min="16" max="32" value="23" style="width:70px">
+        </div>
+        <div class="setting-row">
+          <div class="desc"><label>Preset (CPU)</label></div>
+          <select class="setting-input" id="sHwPreset">
+            <option value="ultrafast">ultrafast</option>
+            <option value="fast">fast</option>
+            <option value="medium" selected>medium ✓</option>
+            <option value="slow">slow</option>
+            <option value="veryslow">veryslow</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h3>🔊 Audio-Transcode</h3>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="desc"><label>AC3 / DTS → AAC</label><small>Bessere Kompatibilität mit Smart-TVs und Apple</small></div>
+          <label class="toggle"><input type="checkbox" id="sAudio" onchange="toggleSub('audio',this.checked)"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="sub-settings hidden" id="sub-audio">
+          <div class="setting-row">
+            <div class="desc"><label>Bitrate</label></div>
+            <select class="setting-input" id="sAudioBr">
+              <option value="128k">128k</option>
+              <option value="192k" selected>192k ✓</option>
+              <option value="256k">256k</option>
+              <option value="320k">320k</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="btn green" onclick="saveSettings()">💾 Speichern</button>
+      <span id="saveMsg" style="display:none;font-size:12px;color:var(--green)">✓ Gespeichert</span>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+let files=[],currentFile=null,analyses={},confirmed={},qData=[],qFilter='all';
+const CAPI=window.location.protocol+'//'+window.location.hostname+':8766';
+
+window.addEventListener('DOMContentLoaded',()=>{checkHealth();setInterval(checkHealth,30000)});
+
+function showPage(name,btn){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  if(btn)btn.classList.add('active');
+  if(name==='queue')loadQueue();
+  if(name==='settings')loadSettings();
+}
+
+async function checkHealth(){
+  try{
+    const d=await(await fetch('/api/health')).json();
+    setBadge('bTmdb','TMDB',d.tmdb_key);
+    setBadge('bClaude','Claude',d.anthropic_key);
+    setBadge('bTelegram','TG',d.telegram);
+    const t=d.confidence_threshold||95;
+    const el=document.getElementById('bConf');
+    el.textContent=t+'%';el.className='badge '+(t>=90?'ok':'warn');
+    if(d.watch_dir)document.getElementById('scanPath').placeholder=d.watch_dir;
+  }catch(e){}
+}
+function setBadge(id,lbl,ok){const el=document.getElementById(id);el.textContent=lbl+(ok?' ✓':' ✗');el.className='badge '+(ok?'ok':'err')}
+
+// Settings
+async function loadSettings(){
+  try{
+    const s=await(await fetch('/api/settings')).json();
+    document.getElementById('sConf').value=s.confidence_threshold||95;
+    document.getElementById('sConfLbl').textContent=(s.confidence_threshold||95)+'%';
+    document.getElementById('sSonarrOn').checked=s.sonarr_enabled||false;
+    document.getElementById('sSonarrUrl').value=s.sonarr_url||'';
+    document.getElementById('sSonarrKey').value=s.sonarr_api_key||'';
+    document.getElementById('sRadarrOn').checked=s.radarr_enabled||false;
+    document.getElementById('sRadarrUrl').value=s.radarr_url||'';
+    document.getElementById('sRadarrKey').value=s.radarr_api_key||'';
+    document.getElementById('sHw').value=s.hw_encoding||'cpu';
+    document.getElementById('sAudio').checked=s.audio_transcode||false;
+    document.getElementById('sAudioBr').value=s.audio_bitrate||'192k';
+    toggleSub('sonarr',s.sonarr_enabled);toggleSub('radarr',s.radarr_enabled);toggleSub('audio',s.audio_transcode);
+  }catch(e){showToast('Settings Fehler','error')}
+}
+async function saveSettings(){
+  const p={
+    confidence_threshold:parseInt(document.getElementById('sConf').value),
+    sonarr_enabled:document.getElementById('sSonarrOn').checked,
+    sonarr_url:document.getElementById('sSonarrUrl').value,
+    sonarr_api_key:document.getElementById('sSonarrKey').value,
+    radarr_enabled:document.getElementById('sRadarrOn').checked,
+    radarr_url:document.getElementById('sRadarrUrl').value,
+    radarr_api_key:document.getElementById('sRadarrKey').value,
+    hw_encoding:document.getElementById('sHw').value,
+    audio_transcode:document.getElementById('sAudio').checked,
+    audio_bitrate:document.getElementById('sAudioBr').value
+  };
+  const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+  if(r.ok){const m=document.getElementById('saveMsg');m.style.display='inline';setTimeout(()=>m.style.display='none',2500);showToast('✓ Gespeichert','success');checkHealth();}
+  else showToast('Fehler','error');
+}
+function toggleSub(k,show){const el=document.getElementById('sub-'+k);if(el)el.classList.toggle('hidden',!show)}
+
+// Queue
+async function loadQueue(){
+  try{
+    const[sr,jr]=await Promise.all([fetch(CAPI+'/api/stats'),fetch(CAPI+'/api/jobs?limit=200')]);
+    const s=await sr.json();const j=await jr.json();
+    qData=j.jobs||[];renderStats(s);renderJobs();
+  }catch(e){document.getElementById('jobList').innerHTML='<div style="color:var(--red);font-size:13px;padding:20px;text-align:center">⚠️ Converter-API nicht erreichbar (:8766)</div>'}
+}
+function renderStats(s){
+  document.getElementById('sq-q').textContent=s.queued||0;
+  document.getElementById('sq-p').textContent=s.processing||0;
+  document.getElementById('sq-d').textContent=s.done||0;
+  document.getElementById('sq-f').textContent=s.failed||0;
+  document.getElementById('sq-s').textContent=s.skipped||0;
+  document.getElementById('sq-avg').textContent=(s.avg_savings_pct||0)+'%';
+  const b=s.total_before_mb||0,a=s.total_after_mb||0;
+  if(b>0&&a>0){
+    const ap=Math.round(a/b*100),sp=100-ap;
+    document.getElementById('savCard').style.display='block';
+    document.getElementById('savVis').innerHTML=`<div class="sv-after" style="width:${ap}%">${ap}%</div><div class="sv-saved" style="width:${sp}%">-${sp}%</div>`;
+    document.getElementById('savAfter').textContent='Nach: '+(a/1024).toFixed(1)+' GB';
+    document.getElementById('savSaved').textContent='Gespart: '+((b-a)/1024).toFixed(1)+' GB';
+  }
+}
+function setFilter(f,btn){qFilter=f;document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderJobs()}
+const ICONS={queued:'📋',processing:'🔄',done:'✅',failed:'❌',skipped:'⏭️'};
+function renderJobs(){
+  const filtered=qFilter==='all'?qData:qData.filter(j=>j.status===qFilter);
+  const el=document.getElementById('jobList');
+  if(!filtered.length){el.innerHTML='<div style="color:var(--muted);font-size:13px;padding:18px;text-align:center">Keine Einträge</div>';return}
+  el.innerHTML=filtered.map(j=>{
+    const name=j.file_path.split('/').pop();
+    const meta=[j.size_mb?j.size_mb.toFixed(1)+' MB':'',j.size_after_mb?'→ '+j.size_after_mb.toFixed(1)+' MB':'',j.codec_used||'',j.created_at?j.created_at.substring(0,16).replace('T',' '):'',j.error?'⚠️ '+j.error.substring(0,80):''].filter(Boolean).join(' · ');
+    return`<div class="job-row"><span style="font-size:15px">${ICONS[j.status]||'?'}</span><div class="job-info"><div class="jname" title="${j.file_path}">${name}</div><div class="jmeta">${meta}</div></div>${j.savings_pct?`<span class="job-savings">-${j.savings_pct}%</span>`:''}<div class="job-actions">${j.status==='failed'?`<button onclick="retryJob(${j.id})">🔄</button>`:''}<button onclick="deleteJob(${j.id},this)">🗑️</button></div></div>`;
+  }).join('');
+}
+async function retryJob(id){await fetch(CAPI+'/api/retry/'+id,{method:'POST'});showToast('Retry geplant','success');setTimeout(loadQueue,500)}
+async function deleteJob(id,btn){btn.closest('.job-row').style.opacity='.4';await fetch(CAPI+'/api/jobs/'+id,{method:'DELETE'});setTimeout(loadQueue,300)}
+
+// Renamer
+async function scanDir(){
+  const path=document.getElementById('scanPath').value.trim();if(!path)return;
+  const btn=document.getElementById('btnScan');btn.disabled=true;btn.textContent='…';
+  try{
+    const r=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+    const d=await r.json();
+    if(!r.ok){showToast(d.detail||'Fehler','error');return}
+    files=d.files;renderFileList();showToast(files.length+' Dateien','success');
+  }catch(e){showToast('Netzwerkfehler','error')}
+  finally{btn.disabled=false;btn.textContent='Scan'}
+}
+function renderFileList(){
+  const el=document.getElementById('fileList'),sb=document.getElementById('statBar');
+  if(!files.length){el.innerHTML='<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Keine Dateien</div>';sb.style.display='none';return}
+  sb.style.display='flex';
+  document.getElementById('stTotal').textContent=files.length;
+  document.getElementById('stDone').textContent=Object.keys(confirmed).length;
+  el.innerHTML='';
+  files.forEach(f=>{
+    const isAct=currentFile?.path===f.path,isDone=confirmed[f.path],ai=analyses[f.path]?.ai,below=analyses[f.path]?.below_threshold;
+    const div=document.createElement('div');
+    div.className='file-item'+(isAct?' active':'')+(isDone?' done':'')+(below&&!isDone?' warn':'');
+    div.innerHTML=`<span style="font-size:15px">${{'.mkv':'🎬','.mp4':'🎬','.avi':'📼','.mov':'🎞️','.ts':'📡'}[f.ext]||'🎥'}</span><div class="file-meta"><div class="fname" title="${f.name}">${f.name}</div><div class="fsize">${f.size_mb} MB${ai?' · '+ai.confidence_pct+'%':''}</div></div><span>${isDone?'✅':below?'⚠️':ai?'🔍':''}</span>`;
+    div.onclick=()=>selectFile(f);el.appendChild(div);
+  });
+}
+async function selectFile(f){
+  currentFile=f;renderFileList();
+  document.getElementById('emptyState').style.display='none';
+  document.getElementById('analysisPanel').style.display='block';
+  if(analyses[f.path]){renderAnalysis(f,analyses[f.path]);return}
+  renderLoading(f);await analyzeFile(f);
+}
+function renderLoading(f){document.getElementById('analysisPanel').innerHTML=`<div class="card"><div class="card-header"><span>🔍</span><h3>${f.name}</h3></div><div class="card-body" style="text-align:center;padding:34px;color:var(--muted)"><div class="spinner" style="margin:0 auto 13px"></div><p>Claude Vision analysiert…</p></div></div>`}
+async function analyzeFile(f){
+  try{
+    const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_path:f.path,num_frames:3})});
+    const d=await r.json();analyses[f.path]=d;
+    if(currentFile?.path===f.path)renderAnalysis(f,d);renderFileList();
+  }catch(e){analyses[f.path]={error:'Fehler'};if(currentFile?.path===f.path)renderAnalysis(f,analyses[f.path])}
+}
+async function analyzeAll(){if(!files.length)return;for(const f of files){if(!analyses[f.path]){if(currentFile?.path===f.path)renderLoading(f);await analyzeFile(f)}}showToast('Alle analysiert','success')}
+async function autoProcess(){
+  const path=document.getElementById('scanPath').value.trim();
+  if(!confirm('Auto-Sortieren starten?\n≥ Schwelle → direkt\n< Schwelle → Telegram mit Screenshots'))return;
+  const r=await fetch('/api/auto-process',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:path||null})});
+  const d=await r.json();
+  if(r.ok)showToast('⚡ '+d.queued+' Dateien gestartet','success');else showToast(d.detail||'Fehler','error');
+}
+
+function renderAnalysis(f,d){
+  if(d.error&&!d.ai){document.getElementById('analysisPanel').innerHTML=`<div class="card"><div class="card-header"><span>❌</span><h3>${f.name}</h3></div><div class="card-body"><p style="color:var(--red)">${d.error}</p></div></div>`;return}
+  const ai=d.ai||{},tmdb=d.tmdb||[],conf=ai.confidence_pct||0,thr=d.threshold||95,isSer=ai.type==='series';
+  const cc=conf>=thr?'var(--green)':conf>=75?'var(--yellow)':'var(--red)';
+  let tmdbHtml=tmdb.length?`<div class="section-title">TMDB</div><div class="tmdb-list" id="tmdbList">`+tmdb.map((t,i)=>`<div class="tmdb-item ${i===0?'selected':''}" onclick="selTmdb(${i})">${t.poster?`<img src="${t.poster}">`:'<div style="width:34px;height:51px;background:var(--bg);border-radius:3px;flex-shrink:0"></div>'}<div><div class="tmdb-title">${t.title} ${t.year?'('+t.year+')':''}</div><div class="tmdb-orig">${t.original_title}</div><div class="tmdb-desc">${t.overview}</div></div><div style="margin-left:auto;color:var(--accent);display:${i===0?'block':'none'}">✓</div></div>`).join('')+'</div>':'';
+  document.getElementById('analysisPanel').innerHTML=`
+  <div class="card"><div class="card-header"><span>🤖</span><h3>KI-Erkennung</h3><span class="tag ${isSer?'series':'movie'}" style="margin-left:auto">${isSer?'Serie':'Film'}</span></div>
+  <div class="card-body">
+    <div class="conf-bar-wrap"><span style="font-size:12px;color:var(--muted);white-space:nowrap">Konfidenz</span><div class="conf-bar"><div class="conf-fill" style="width:${conf}%;background:${cc}"></div></div><span class="conf-pct" style="color:${cc}">${conf}%</span>${conf<thr?`<span class="conf-warn">⚠️ &lt;${thr}% → Telegram</span>`:''}</div>
+    ${ai.reasoning?`<div class="reasoning">💬 ${ai.reasoning}</div>`:''}
+    <div class="ai-grid">
+      <div class="ai-field" style="grid-column:span 2"><label>Titel</label><input type="text" id="fTitle" value="${ai.title||''}" oninput="debProp()"></div>
+      <div class="ai-field"><label>Jahr</label><input type="number" id="fYear" value="${ai.year||''}" oninput="debProp()"></div>
+      <div class="ai-field"><label>Typ</label><select id="fType" onchange="onTypeChg()"><option value="movie" ${!isSer?'selected':''}>Film</option><option value="series" ${isSer?'selected':''}>Serie</option></select></div>
+      <div class="ai-field" id="fsSeason" style="${isSer?'':'display:none'}"><label>Staffel</label><input type="number" id="fSeason" value="${ai.season||1}" min="1" oninput="debProp()"></div>
+      <div class="ai-field" id="fsEp" style="${isSer?'':'display:none'}"><label>Episode</label><input type="number" id="fEp" value="${ai.episode||1}" min="1" oninput="debProp()"></div>
+    </div>
+    ${tmdbHtml}
+    <div class="section-title">Manuell suchen</div>
+    <div class="path-row" style="margin-bottom:13px"><input type="text" id="mSearch" placeholder="Titel…" onkeydown="if(event.key==='Enter')doSearch()" style="flex:1"><select id="mType" style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 9px"><option value="movie">Film</option><option value="tv" ${isSer?'selected':''}>Serie</option></select><button class="btn secondary" onclick="doSearch()">Suchen</button></div>
+    <div class="divider"></div>
+    <div class="proposal-box"><label>Zieldatei (Jellyfin)</label><input type="text" id="fProp" value="${d.proposal||''}"></div>
+    <div class="action-row">
+      <button class="btn" onclick="regenProp()">🔄 Neu</button>
+      <button class="btn green" onclick="doRename()">✅ Verschieben</button>
+      <button class="btn secondary" onclick="copyProp()">📋</button>
+    </div>
+  </div></div>`;
+  window._tmdb=tmdb;window._selTmdb=tmdb.length?0:null;window._cf=f;
+}
+function onTypeChg(){const s=document.getElementById('fType').value==='series';document.getElementById('fsSeason').style.display=s?'':'none';document.getElementById('fsEp').style.display=s?'':'none';debProp()}
+function selTmdb(i){
+  window._selTmdb=i;
+  document.querySelectorAll('.tmdb-item').forEach((el,j)=>{el.classList.toggle('selected',i===j);const c=el.querySelector('div[style*="margin-left:auto"]');if(c)c.style.display=i===j?'block':'none'});
+  const t=window._tmdb[i];if(t){document.getElementById('fTitle').value=t.title;if(t.year)document.getElementById('fYear').value=t.year;debProp()}
+}
+async function doSearch(){
+  const q=document.getElementById('mSearch').value.trim(),type=document.getElementById('mType').value;if(!q)return;
+  const r=await fetch('/api/tmdb-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:q,media_type:type==='tv'?'tv':'movie'})});
+  const d=await r.json();window._tmdb=d.results||[];
+  const list=document.getElementById('tmdbList');if(!list)return;
+  list.innerHTML=(window._tmdb).map((t,i)=>`<div class="tmdb-item" onclick="selTmdb(${i})">${t.poster?`<img src="${t.poster}">`:'<div style="width:34px;height:51px;background:var(--bg);border-radius:3px;flex-shrink:0"></div>'}<div><div class="tmdb-title">${t.title} ${t.year?'('+t.year+')':''}</div><div class="tmdb-orig">${t.original_title}</div><div class="tmdb-desc">${t.overview}</div></div><div style="margin-left:auto;color:var(--accent);display:none">✓</div></div>`).join('')||'<p style="color:var(--muted);font-size:13px">Keine Ergebnisse</p>';
+}
+let _pt;function debProp(){clearTimeout(_pt);_pt=setTimeout(regenProp,600)}
+async function regenProp(){
+  const title=document.getElementById('fTitle')?.value;if(!title)return;
+  const r=await fetch('/api/build-path',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,year:parseInt(document.getElementById('fYear')?.value)||null,type:document.getElementById('fType')?.value,season:parseInt(document.getElementById('fSeason')?.value)||1,episode:parseInt(document.getElementById('fEp')?.value)||1,ext:window._cf?.ext||'.mkv',tmdb_id:(window._selTmdb!==null&&window._tmdb?.[window._selTmdb])?window._tmdb[window._selTmdb].tmdb_id:null})}).catch(()=>null);
+  if(r?.ok){const d=await r.json();const f=document.getElementById('fProp');if(f)f.value=d.path}
+}
+async function doRename(){
+  const src=window._cf?.path,dest=document.getElementById('fProp')?.value;if(!src||!dest){showToast('Kein Pfad','error');return}
+  const final=dest.startsWith('/')?dest:src.substring(0,src.lastIndexOf('/'))+'/'+dest;
+  if(!confirm('Verschieben:\n'+src+'\n→\n'+final))return;
+  const r=await fetch('/api/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source_path:src,dest_path:final,create_dirs:true})});
+  const d=await r.json();
+  if(r.ok){confirmed[src]={dest:final};renderFileList();showToast('✅ Verschoben!','success')}
+  else showToast('❌ '+d.detail,'error');
+}
+function copyProp(){const v=document.getElementById('fProp')?.value;if(v){navigator.clipboard.writeText(v);showToast('Kopiert','success')}}
+
+let _tt;
+function showToast(msg,type='success'){const t=document.getElementById('toast');t.textContent=msg;t.className='show '+type;clearTimeout(_tt);_tt=setTimeout(()=>t.className='',3000)}
+</script>
+</body>
+</html>
